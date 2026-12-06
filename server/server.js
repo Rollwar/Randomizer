@@ -67,6 +67,7 @@ function startServer({ port = 3000, staticDir = null, dataDir, platformsDir, rou
 
   // ---------- app settings (theme, volume) ----------
   const settingsFile = path.join(dataDir, 'settings.json');
+  const THEMES = ['default', 'green', 'purple', 'black', 'orange', 'red', 'gray'];
 
   const readSettings = () => {
     try { return JSON.parse(fs.readFileSync(settingsFile, 'utf8')); } catch { return {}; }
@@ -79,15 +80,22 @@ function startServer({ port = 3000, staticDir = null, dataDir, platformsDir, rou
       return res.status(400).json({ error: 'Body must be a JSON object' });
     }
     const patch = {};
-    if (['default', 'green', 'purple'].includes(req.body.theme)) patch.theme = req.body.theme;
+    if (THEMES.includes(req.body.theme)) patch.theme = req.body.theme;
     if (typeof req.body.volume === 'number' && req.body.volume >= 0 && req.body.volume <= 100) {
       patch.volume = Math.round(req.body.volume);
     }
+    if (Number.isFinite(req.body.spinDuration) &&
+        req.body.spinDuration >= 1000 && req.body.spinDuration <= 120000) {
+      patch.spinDuration = Math.round(req.body.spinDuration);
+    }
+    if (typeof req.body.carousel === 'boolean') patch.carousel = req.body.carousel;
+    if (typeof req.body.excludeLast === 'boolean') patch.excludeLast = req.body.excludeLast;
+
     const merged = { ...readSettings(), ...patch, updatedAt: new Date().toISOString() };
     fs.writeFileSync(settingsFile, JSON.stringify(merged, null, 2), 'utf8');
     res.json(merged);
   });
-
+  
   // ---------- per-platform roll state (last result, tape, history, queue) ----------
   const rollsDir = path.join(dataDir, 'rolls');
   ensureDir(rollsDir);

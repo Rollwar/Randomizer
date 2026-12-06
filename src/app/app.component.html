@@ -14,7 +14,8 @@
     <h1>🐘 Поехавший рандомайзер</h1>
 
     <p class="error" *ngIf="error()">{{ error() }}</p>
-    <p class="hint" *ngIf="serverUpdated()">Файлы обновиниль. Для применения изменений нажмите "Обновить"</p>
+    <p class="hint" *ngIf="serverUpdated()">Файлы обновлены. Для применения изменений нажмите «Обновить»</p>
+
     <!-- Меню платформ (иконки: RuletIco1 = первая платформа, …) -->
     <nav class="card platform-menu" *ngIf="platforms().length">
       <button *ngFor="let p of platforms(); let i = index" type="button" [disabled]="isSpinning()"
@@ -60,7 +61,7 @@
 
         <label class="option">
           <input type="checkbox" [checked]="carouselEnabled()" (change)="toggleCarousel($event)" />
-          Показывать очередь — 2 прошлых / 2 следующих
+          Показывать 2 прошлых / 2 следующих (случайные)
         </label>
 
         <div class="spin-settings">
@@ -101,13 +102,13 @@
                 <button type="button" (click)="loadAssets()">↻ Обновить</button>
               </span>
             </div>
-            <!-- аккордеон ресурсов -->
             <p class="hint">
-              Найдено: {{ musicCount() }} саундтрек(и) прокрутки рулетки ·
-              {{ hasStopSound() ? 'саундтрек остановки ✓' : 'нет саундтрека остановки' }} ·
+              Найдено: {{ musicCount() }} саундтрек(ов) прокрутки ·
+              {{ stopSoundsCount() }} звук(ов) остановки ·
               {{ iconCount() }} иконок ·
               {{ bgCount() }} фонов.
-              Положите в папку: <code>Rulett01.mp3</code> (музыка), <code>RulettEnd.wav</code> (стоп),
+              Положите в папку: <code>Rulett01.mp3</code> (музыка),
+              <code>RulettEnd.wav</code> или <code>RulettEnd01.wav</code>, <code>RulettEnd02.wav</code>… (стоп — выбирается случайно),
               <code>RuletIco1.png</code> 72×72 (иконки, по порядку платформ), любой <code>.jpg</code> (фон).
             </p>
           </div>
@@ -118,8 +119,7 @@
       <section class="card accordion" [class.open]="isExpanded('editor')">
         <button type="button" class="acc-header" (click)="toggleSection('editor')">
           <span class="acc-title">🎮 Список игр</span>
-          <!-- заголовок аккордеона звука -->
-          <span class="acc-meta"></span>
+          <span class="acc-meta">{{ items().length ? items().length + ' игр' : 'пусто' }}</span>
           <span class="chevron">▾</span>
         </button>
         <div class="acc-body">
@@ -156,7 +156,7 @@
                   (change)="setFormat('xml')" /> XML
               </label>
               <span class="spacer"></span>
-              <button type="button" (click)="reload()">Перезагрузить</button>
+              <button type="button" (click)="reload()">Обновить</button>
               <button type="button" (click)="clearList()">Очистить список</button>
               <button type="button" class="primary" (click)="save()" [disabled]="saving() || !selectedPlatform()">
                 {{ saving() ? 'Сохранение…' : 'Сохранить как ' + storageFormat().toUpperCase() }}
@@ -178,7 +178,7 @@
             <ul class="list" *ngIf="history().length">
               <li *ngFor="let h of history(); let first = first" [class.latest]="first">{{ h }}</li>
             </ul>
-            <p class="hint" *ngIf="!history().length">За текущую сессию ещё ничего не выпадало.</p>
+            <p class="hint" *ngIf="!history().length">Ещё ничего не выпадало (текущая платформа).</p>
             <div class="acc-actions" *ngIf="history().length">
               <button type="button" (click)="resetHistory()">Очистить историю</button>
             </div>
@@ -190,7 +190,7 @@
       <section class="card accordion" [class.open]="isExpanded('sound')">
         <button type="button" class="acc-header" (click)="toggleSection('sound')">
           <span class="acc-title">🔊 Звук</span>
-          <span class="acc-meta">{{ volume() }}%{{ musicMeta() }}</span>
+          <span class="acc-meta">{{ volume() }}%{{ musicMeta() }}{{ stopMeta() }}</span>
           <span class="chevron">▾</span>
         </button>
         <div class="acc-body">
@@ -200,8 +200,14 @@
               <input class="slider" type="range" min="0" max="100" [value]="volume()" (input)="onVolumeInput($event)" />
               <span class="volume-value">{{ volume() }}%</span>
             </label>
+            <div class="acc-actions">
+              <button type="button" (click)="testStopSound()" [disabled]="!stopSoundsCount()">
+                ▶ Проверить звук остановки
+              </button>
+            </div>
             <p class="hint">
-              Громкость сохраняется между сессиями.
+              Громкость сохраняется между сессиями. Звук остановки при каждой остановке колеса
+              выбирается случайно из файлов <code>RulettEnd*.wav</code> ({{ stopSoundsCount() }} шт.).
             </p>
           </div>
         </div>
@@ -211,7 +217,7 @@
       <section class="card accordion" [class.open]="isExpanded('theme')">
         <button type="button" class="acc-header" (click)="toggleSection('theme')">
           <span class="acc-title">🎨 Палитра</span>
-          <span class="acc-meta"></span>
+          <span class="acc-meta">{{ themeLabel(theme()) }}</span>
           <span class="chevron">▾</span>
         </button>
         <div class="acc-body">
@@ -219,7 +225,8 @@
             <div class="theme-row">
               <button *ngFor="let t of themes" type="button" class="theme-btn" [class.active]="theme() === t"
                 (click)="setTheme(t)">
-                <span class="theme-dot" [ngClass]="'dot-' + t"></span>{{ t }} </button>
+                <span class="theme-dot" [ngClass]="'dot-' + t"></span>{{ themeLabel(t) }}
+              </button>
             </div>
           </div>
         </div>

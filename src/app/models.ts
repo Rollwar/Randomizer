@@ -12,7 +12,7 @@ export interface ListPayload {
 export interface AssetsManifest {
   dir: string;
   music: string[];
-  stopSound: string | null;
+  stopSounds: string[];
   icons: string[];
   backgrounds: string[];
   platformsDir?: string;
