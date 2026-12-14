@@ -28,7 +28,7 @@ declare global {
 }
 
 // ---------- типы / константы ----------
-type SectionId = 'assets' | 'editor' | 'history' | 'sound' | 'theme';
+type SectionId = 'assets' | 'editor' | 'history' | 'sound' | 'theme' | 'dice';
 type Theme = 'default' | 'green' | 'purple' | 'black' | 'orange' | 'red' | 'gray';
 
 const ACCORDION_KEY = 'randomizer:accordion';
@@ -39,9 +39,53 @@ const EXCLUDE_KEY = 'randomizer:excludeLast';
 
 const THEMES: Theme[] = ['default', 'green', 'purple', 'black', 'orange', 'red', 'gray'];
 
+// ---------- кубики (клон Google Dice) ----------
+interface Die {
+  sides: number;
+}
+
+const DICE_KEY = 'randomizer:dice';
+const DICE_MAX = 15;
+const DICE_SIDES: readonly number[] = [4, 6, 8, 10, 12, 20];
+
+/** Фирменные цвета Google для граней — фиксированные, как у оригинала. */
+const DICE_COLORS: Record<number, string> = {
+  4: '#4285f4', 6: '#ea4335', 8: '#fbbc05', 10: '#34a853', 12: '#a142f4', 20: '#ff6d01'
+};
+const DICE_TEXT: Record<number, string> = {
+  4: '#fff', 6: '#fff', 8: '#202124', 10: '#fff', 12: '#fff', 20: '#fff'
+};
+
+function rollDie(sides: number): number {
+  return Math.floor(Math.random() * sides) + 1;
+}
+
+/** Набор кубиков и последние значения восстанавливаются между сессиями. */
+function readDiceState(): { sides: number[]; values: number[] } {
+  try {
+    const raw = localStorage.getItem(DICE_KEY);
+    if (!raw) return { sides: [6], values: [rollDie(6)] };
+    const parsed = JSON.parse(raw) as { s?: unknown; v?: unknown };
+    const sides = Array.isArray(parsed.s)
+      ? (parsed.s as unknown[])
+        .filter((x): x is number => typeof x === 'number' && DICE_SIDES.includes(x))
+        .slice(0, DICE_MAX)
+      : [];
+    if (!sides.length) return { sides: [6], values: [rollDie(6)] };
+    const rawVals = Array.isArray(parsed.v) ? (parsed.v as unknown[]) : [];
+    const values = sides.map((s, i) => {
+      const v = Number(rawVals[i]);
+      return Number.isInteger(v) && v >= 1 && v <= s ? v : rollDie(s);
+    });
+    return { sides, values };
+  } catch {
+    return { sides: [6], values: [rollDie(6)] };
+  }
+}
+
 function readAccordionState(): Record<SectionId, boolean> {
   const defaults: Record<SectionId, boolean> = {
-    assets: false, editor: true, history: false, sound: false, theme: false
+    assets: false, editor: true, history: false, sound: false, theme: false, dice: false
   };
   try {
     const raw = localStorage.getItem(ACCORDION_KEY);
@@ -93,6 +137,8 @@ export class AppComponent implements OnInit, OnDestroy {
   private pendingRolls: { id: string; snap: RollSnapshot } | null = null;
   private settingsSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingSettings: AppSettings = {};
+  private diceFlickerTimer: ReturnType<typeof setInterval> | null = null;
+  private diceStopTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly flushRollsOnUnload = () => this.flushRollsSave();
   private readonly flushSettingsOnUnload = () => this.flushSettingsSave();
 
@@ -138,6 +184,19 @@ export class AppComponent implements OnInit, OnDestroy {
 
   // ---------- аккордеоны ----------
   readonly expanded = signal<Record<SectionId, boolean>>(readAccordionState());
+
+  // ---------- кубики (клон Google Dice) ----------
+  private readonly diceState = readDiceState();
+  readonly diceTypes = DICE_SIDES;
+  readonly diceList = signal<Die[]>(this.diceState.sides.map(s => ({ sides: s })));
+  readonly diceVals = signal<number[]>(this.diceState.values);
+  readonly diceRolling = signal(false);
+  readonly diceTotal = computed(() => this.diceVals().reduce((a, b) => a + b, 0));
+  readonly diceMeta = computed(() => {
+    const n = this.diceList().length;
+    if (!n) return 'пусто';
+    return `${n} ${this.diceWord(n)} · сумма ${this.diceTotal()}`;
+  });
 
   // ---------- информация о приложении (необязательно) ----------
   readonly appInfo = signal<ElectronAppInfo | null>(null);
@@ -258,6 +317,9 @@ export class AppComponent implements OnInit, OnDestroy {
     this.flushRollsSave();
     this.stopSpin();
     this.unsubEvents?.();
+    // кубики: остановить мелькание значений
+    if (this.diceFlickerTimer !== null) { clearInterval(this.diceFlickerTimer); this.diceFlickerTimer = null; }
+    if (this.diceStopTimer !== null) { clearTimeout(this.diceStopTimer); this.diceStopTimer = null; }
   }
 
   // ================= окно (Electron) =================
@@ -657,5 +719,84 @@ export class AppComponent implements OnInit, OnDestroy {
     this.audio.stopSpinMusic();
     this.randomizer.cancelSpin();          // тики уже сохранены — просто сброс правила
     this.isSpinning.set(false);
+  }
+
+  // ================= кубики (клон Google Dice) =================
+
+  diceColor(sides: number): string {
+    return DICE_COLORS[sides] ?? '#4285f4';
+  }
+
+  diceTextColor(sides: number): string {
+    return DICE_TEXT[sides] ?? '#fff';
+  }
+
+  addDie(sides: number): void {
+    if (this.diceRolling() || this.diceList().length >= DICE_MAX) return;
+    this.diceList.update(list => [...list, { sides }]);
+    this.startDiceRoll();
+  }
+
+  removeDie(index: number): void {
+    if (this.diceRolling()) return;
+    this.diceList.update(list => list.filter((_, i) => i !== index));
+    // как в оригинале: без анимации, но значения перебрасываются заново
+    this.diceVals.set(this.diceList().map(d => rollDie(d.sides)));
+    this.persistDice();
+  }
+
+  clearDice(): void {
+    if (this.diceRolling()) return;
+    this.diceList.set([]);
+    this.diceVals.set([]);
+    this.persistDice();
+  }
+
+  rollDice(): void {
+    if (this.diceRolling()) return;
+    if (!this.diceList().length) this.diceList.set([{ sides: 6 }]);
+    this.startDiceRoll();
+  }
+
+  /** Бросок: пересоздаём объекты кубиков (*ngFor перерисовывает DOM — анимация заново),
+   *  затем 8 «мельканий» значений по 55 мс; набор кубиков сохраняется в localStorage. */
+  private startDiceRoll(): void {
+    this.diceList.update(list => list.map(d => ({ ...d })));
+    this.diceVals.set(this.diceList().map(d => rollDie(d.sides)));
+    this.diceRolling.set(true);
+
+    let ticks = 0;
+    const flicker = setInterval(() => {
+      ticks += 1;
+      this.diceVals.set(this.diceList().map(d => rollDie(d.sides)));
+      if (ticks >= 8) {
+        clearInterval(flicker);
+        this.diceFlickerTimer = null;
+        this.persistDice();
+        const stop = setTimeout(() => {
+          this.diceStopTimer = null;
+          this.diceRolling.set(false);
+        }, 550 + this.diceList().length * 40);
+        this.diceStopTimer = stop;
+      }
+    }, 55);
+    this.diceFlickerTimer = flicker;
+  }
+
+  private persistDice(): void {
+    try {
+      localStorage.setItem(DICE_KEY, JSON.stringify({
+        s: this.diceList().map(d => d.sides),
+        v: this.diceVals()
+      }));
+    } catch { /* частный режим */ }
+  }
+
+  private diceWord(n: number): string {
+    const m10 = n % 10;
+    const m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return 'кубик';
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return 'кубика';
+    return 'кубиков';
   }
 }

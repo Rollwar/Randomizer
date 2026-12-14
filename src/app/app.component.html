@@ -14,8 +14,7 @@
     <h1>🐘 Поехавший рандомайзер</h1>
 
     <p class="error" *ngIf="error()">{{ error() }}</p>
-    <p class="hint" *ngIf="serverUpdated()">Файлы обновлены. Для применения изменений нажмите «Обновить»</p>
-
+    <p class="hint" *ngIf="serverUpdated()">Файлы обновиниль. Для применения изменений нажмите "Обновить"</p>
     <!-- Меню платформ (иконки: RuletIco1 = первая платформа, …) -->
     <nav class="card platform-menu" *ngIf="platforms().length">
       <button *ngFor="let p of platforms(); let i = index" type="button" [disabled]="isSpinning()"
@@ -61,7 +60,7 @@
 
         <label class="option">
           <input type="checkbox" [checked]="carouselEnabled()" (change)="toggleCarousel($event)" />
-          Показывать 2 прошлых / 2 следующих (случайные)
+          Показывать очередь — 2 прошлых / 2 следующих
         </label>
 
         <div class="spin-settings">
@@ -71,6 +70,46 @@
           <input class="slider" type="range" [disabled]="isSpinning()" [min]="spinMinMs" [max]="spinMaxMs" step="500"
             [value]="spinDurationMs()" (input)="onDurationInput($event)" />
           <div class="slider-scale"><span>1 с</span><span>2 мин</span></div>
+        </div>
+      </section>
+
+      <!-- 🎲 Аккордеон: кубики (клон Google Dice) -->
+      <section class="card accordion" [class.open]="isExpanded('dice')">
+        <button type="button" class="acc-header" (click)="toggleSection('dice')">
+          <span class="acc-title">🎲 Кубики</span>
+          <span class="acc-meta">{{ diceMeta() }}</span>
+          <span class="chevron">▾</span>
+        </button>
+        <div class="acc-body">
+          <div class="acc-content">
+            <div class="dice-add-row">
+              <button *ngFor="let s of diceTypes" type="button" class="dice-add"
+                [style.background]="diceColor(s)" [style.color]="diceTextColor(s)"
+                (click)="addDie(s)" [disabled]="diceRolling()">D{{ s }}</button>
+            </div>
+
+            <div class="dice-board">
+              <button *ngFor="let d of diceList(); let i = index" type="button" class="die-item"
+                [class.rolling]="diceRolling()" [style.background]="diceColor(d.sides)"
+                [style.color]="diceTextColor(d.sides)" [style.animation-delay]="i * 40 + 'ms'"
+                (click)="removeDie(i)" [title]="'Убрать D' + d.sides">
+                <span class="die-num">{{ diceVals()[i] }}</span>
+                <span class="die-type">D{{ d.sides }}</span>
+              </button>
+              <span class="hint" *ngIf="!diceList().length">
+                Пусто — добавьте кубики кнопками выше или нажмите «Бросить» (появится D6)
+              </span>
+            </div>
+
+            <div class="dice-foot">
+              <span class="dice-total">Сумма: <strong>{{ diceRolling() ? '…' : diceTotal() }}</strong></span>
+              <span class="dice-actions">
+                <button type="button" (click)="clearDice()" [disabled]="diceRolling()">Очистить</button>
+                <button type="button" class="primary" (click)="rollDice()" [disabled]="diceRolling()">Бросить</button>
+              </span>
+            </div>
+            <p class="hint">Максимум 15 кубиков. Клик по кубику убирает его.</p>
+          </div>
         </div>
       </section>
 
@@ -102,13 +141,14 @@
                 <button type="button" (click)="loadAssets()">↻ Обновить</button>
               </span>
             </div>
+            <!-- аккордеон ресурсов -->
             <p class="hint">
-              Найдено: {{ musicCount() }} саундтрек(ов) прокрутки ·
-              {{ stopSoundsCount() }} звук(ов) остановки ·
+              Найдено: {{ musicCount() }} саундтрек(и) прокрутки рулетки ·
+              {{ hasStopSound() ? 'саундтрек остановки ✓' : 'нет саундтрека остановки' }} ·
               {{ iconCount() }} иконок ·
               {{ bgCount() }} фонов.
               Положите в папку: <code>Rulett01.mp3</code> (музыка),
-              <code>RulettEnd.wav</code> или <code>RulettEnd01.wav</code>, <code>RulettEnd02.wav</code>… (стоп — выбирается случайно),
+              <code>RulettEnd*.wav</code> (стоп — при нескольких файлах играет случайный),
               <code>RuletIco1.png</code> 72×72 (иконки, по порядку платформ), любой <code>.jpg</code> (фон).
             </p>
           </div>
@@ -119,7 +159,8 @@
       <section class="card accordion" [class.open]="isExpanded('editor')">
         <button type="button" class="acc-header" (click)="toggleSection('editor')">
           <span class="acc-title">🎮 Список игр</span>
-          <span class="acc-meta">{{ items().length ? items().length + ' игр' : 'пусто' }}</span>
+          <!-- заголовок аккордеона звука -->
+          <span class="acc-meta"></span>
           <span class="chevron">▾</span>
         </button>
         <div class="acc-body">
@@ -156,7 +197,7 @@
                   (change)="setFormat('xml')" /> XML
               </label>
               <span class="spacer"></span>
-              <button type="button" (click)="reload()">Обновить</button>
+              <button type="button" (click)="reload()">Перезагрузить</button>
               <button type="button" (click)="clearList()">Очистить список</button>
               <button type="button" class="primary" (click)="save()" [disabled]="saving() || !selectedPlatform()">
                 {{ saving() ? 'Сохранение…' : 'Сохранить как ' + storageFormat().toUpperCase() }}
@@ -178,7 +219,7 @@
             <ul class="list" *ngIf="history().length">
               <li *ngFor="let h of history(); let first = first" [class.latest]="first">{{ h }}</li>
             </ul>
-            <p class="hint" *ngIf="!history().length">Ещё ничего не выпадало (текущая платформа).</p>
+            <p class="hint" *ngIf="!history().length">За текущую сессию ещё ничего не выпадало.</p>
             <div class="acc-actions" *ngIf="history().length">
               <button type="button" (click)="resetHistory()">Очистить историю</button>
             </div>
@@ -190,7 +231,7 @@
       <section class="card accordion" [class.open]="isExpanded('sound')">
         <button type="button" class="acc-header" (click)="toggleSection('sound')">
           <span class="acc-title">🔊 Звук</span>
-          <span class="acc-meta">{{ volume() }}%{{ musicMeta() }}{{ stopMeta() }}</span>
+          <span class="acc-meta">{{ volume() }}%{{ musicMeta() }}</span>
           <span class="chevron">▾</span>
         </button>
         <div class="acc-body">
@@ -200,14 +241,12 @@
               <input class="slider" type="range" min="0" max="100" [value]="volume()" (input)="onVolumeInput($event)" />
               <span class="volume-value">{{ volume() }}%</span>
             </label>
-            <div class="acc-actions">
-              <button type="button" (click)="testStopSound()" [disabled]="!stopSoundsCount()">
-                ▶ Проверить звук остановки
-              </button>
-            </div>
             <p class="hint">
-              Громкость сохраняется между сессиями. Звук остановки при каждой остановке колеса
-              выбирается случайно из файлов <code>RulettEnd*.wav</code> ({{ stopSoundsCount() }} шт.).
+              Громкость сохраняется между сессиями.
+            </p>
+            <p class="hint">
+              Звук остановки выбирается случайно из всех найденных файлов
+              <code>RulettEnd*</code> в папке рулетки.
             </p>
           </div>
         </div>
@@ -217,7 +256,7 @@
       <section class="card accordion" [class.open]="isExpanded('theme')">
         <button type="button" class="acc-header" (click)="toggleSection('theme')">
           <span class="acc-title">🎨 Палитра</span>
-          <span class="acc-meta">{{ themeLabel(theme()) }}</span>
+          <span class="acc-meta"></span>
           <span class="chevron">▾</span>
         </button>
         <div class="acc-body">
@@ -225,8 +264,7 @@
             <div class="theme-row">
               <button *ngFor="let t of themes" type="button" class="theme-btn" [class.active]="theme() === t"
                 (click)="setTheme(t)">
-                <span class="theme-dot" [ngClass]="'dot-' + t"></span>{{ themeLabel(t) }}
-              </button>
+                <span class="theme-dot" [ngClass]="'dot-' + t"></span>{{ t }} </button>
             </div>
           </div>
         </div>
